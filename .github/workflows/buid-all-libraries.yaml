@@ -493,7 +493,189 @@ jobs:
         with: { name: ffmpeg-wasm, path: ffmpeg-wasm-prebuilt.zip, if-no-files-found: error }
 
   # ============================================================================
-  # 7. PUBLISH UNIFIED SDK BUNDLES (LINUX, ANDROID, WINDOWS, WASM)
+  # 7. LINUX X64 BASELINE (generic x86-64: no AVX/AVX2/BMI/BMI2)
+  #
+  # This variant is built with the same sources and unified layout as the
+  # default Linux SDK, but without instructions that older x86-64 CPUs (for
+  # example Intel i3-3217U, which has AVX only) cannot execute. Keep the
+  # artifact name free of the "*-linux-x64-prebuilt.tar.gz" pattern so it is
+  # not merged into the default (optimized) Linux bundle by publish-release.
+  # ============================================================================
+  build-linux-baseline:
+    name: Linux x64 - Baseline (no AVX/AVX2/BMI2)
+    runs-on: ubuntu-latest
+    env:
+      BASELINE_FLAGS: >-
+        -O2 -march=x86-64 -mno-avx -mno-avx2 -mno-bmi -mno-bmi2
+        -fno-tree-vectorize -fno-tree-slp-vectorize
+      SKIA_FLAGS: >-
+        extra_cflags=["-march=x86-64","-mno-avx","-mno-avx2","-mno-bmi","-mno-bmi2","-fno-tree-vectorize","-fno-tree-slp-vectorize"]
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.x" }
+
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+            clang lld git python3-venv curl unzip zip \
+            libfontconfig-dev libgl1-mesa-dev libvulkan-dev \
+            libasound2-dev libpulse-dev libaudio-dev libjack-dev libsndio-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev libgles2-mesa-dev \
+            libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev libxtst-dev
+
+      - name: Box2D (baseline)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/erincatto/box2d.git src/box2d
+          cmake -S src/box2d -B build/box2d -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/staging/box2d" \
+            -DCMAKE_C_FLAGS="$BASELINE_FLAGS" \
+            -DCMAKE_CXX_FLAGS="$BASELINE_FLAGS" \
+            -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF \
+            -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF
+          cmake --build build/box2d
+          cmake --install build/box2d
+
+      - name: QuickJS-NG (baseline)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/quickjs-ng/quickjs.git src/quickjs
+          cmake -S src/quickjs -B build/quickjs -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/staging/quickjs" \
+            -DCMAKE_C_FLAGS="$BASELINE_FLAGS" \
+            -DCMAKE_CXX_FLAGS="$BASELINE_FLAGS" \
+            -DBUILD_SHARED_LIBS=OFF
+          cmake --build build/quickjs
+          cmake --install build/quickjs
+
+      - name: SDL3 (baseline)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/libsdl-org/SDL.git src/sdl3
+          cmake -S src/sdl3 -B build/sdl3 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/staging/sdl3" \
+            -DCMAKE_C_FLAGS="$BASELINE_FLAGS" \
+            -DCMAKE_CXX_FLAGS="$BASELINE_FLAGS" \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON
+          cmake --build build/sdl3
+          cmake --install build/sdl3
+
+      - name: SQLite3 (baseline)
+        run: |
+          set -euo pipefail
+          curl -sL https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip -o sqlite.zip
+          unzip -q sqlite.zip
+          mv sqlite-amalgamation-* src_sqlite
+          mkdir -p staging/sqlite/include staging/sqlite/lib
+          cp src_sqlite/*.h staging/sqlite/include/
+          gcc $BASELINE_FLAGS -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_FTS5 \
+            -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_RTREE -c src_sqlite/sqlite3.c -o sqlite3.o
+          ar rcs staging/sqlite/lib/libsqlite3.a sqlite3.o
+
+      - name: FFmpeg (baseline)
+        run: |
+          set -euo pipefail
+          ROOT="$PWD"
+          git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git src/ffmpeg
+          cd src/ffmpeg
+          ./configure --prefix="$ROOT/staging/ffmpeg" --enable-static --disable-shared \
+            --disable-programs --disable-doc --enable-pic --disable-x86asm \
+            --extra-cflags="$BASELINE_FLAGS" --extra-cxxflags="$BASELINE_FLAGS"
+          make -j"$(nproc)"
+          make install
+
+      - name: Skia chrome/m150 (baseline)
+        run: |
+          set -euo pipefail
+          ROOT="$PWD"
+          git clone --depth 1 --branch chrome/m150 https://github.com/google/skia.git src/skia
+          cd src/skia
+          git config --global http.version HTTP/1.1
+          for attempt in 1 2 3 4; do python tools/git-sync-deps && break || sleep 10; done
+          bin/fetch-gn
+          bin/gn gen out/Baseline --args="target_os=\"linux\" target_cpu=\"x64\" is_debug=false is_official_build=true skia_enable_ganesh=true skia_use_gl=true skia_use_vulkan=true skia_use_freetype=true skia_use_harfbuzz=true skia_use_icu=true skia_use_system_expat=false skia_use_system_freetype2=false skia_use_system_libjpeg_turbo=false skia_use_system_libpng=false skia_use_system_libwebp=false skia_use_system_zlib=false skia_use_system_harfbuzz=false skia_use_system_icu=false $SKIA_FLAGS"
+          ninja -C out/Baseline
+          mkdir -p "$ROOT/staging/skia/lib" "$ROOT/staging/skia/modules" "$ROOT/staging/skia/third_party"
+          cp -r include "$ROOT/staging/skia/"
+          [ -d modules ] && find modules -type f \( -name "*.h" -o -name "*.hpp" \) -exec cp --parents {} "$ROOT/staging/skia/" \;
+          [ -d third_party ] && find third_party -type f \( -name "*.h" -o -name "*.hpp" \) -exec cp --parents {} "$ROOT/staging/skia/" \;
+          find out/Baseline -type f \( -name "*.a" -o -name "*.so" \) -exec cp {} "$ROOT/staging/skia/lib/" \;
+
+      - name: Assemble Baseline SDK
+        run: |
+          set -euo pipefail
+          SDK=sdk_linux_baseline
+          mkdir -p "$SDK/include" "$SDK/lib" "$SDK/modules" "$SDK/third_party"
+          for lib in box2d quickjs sdl3 sqlite ffmpeg; do
+            if [ -d "staging/$lib/include" ]; then cp -r "staging/$lib/include/." "$SDK/include/"; fi
+            if [ -d "staging/$lib/lib" ]; then cp -r "staging/$lib/lib/." "$SDK/lib/"; fi
+          done
+          cp -r staging/skia/include/. "$SDK/include/"
+          cp -r staging/skia/lib/. "$SDK/lib/"
+          if [ -d staging/skia/modules ]; then cp -r staging/skia/modules/. "$SDK/modules/"; fi
+          if [ -d staging/skia/third_party ]; then cp -r staging/skia/third_party/. "$SDK/third_party/"; fi
+
+      - name: Verify Baseline SDK
+        run: |
+          set -euo pipefail
+          SDK=sdk_linux_baseline
+          FORBIDDEN='\b(shlx|shrx|sarx|pext|pdep|bzhi|andn|mulx|vpbroadcastq)\b'
+
+          # SDL3 and QuickJS are fully compiled with baseline flags, so their
+          # archives must not contain any of these instructions at all.
+          for name in libSDL3.a libqjs.a; do
+            if [ -f "$SDK/lib/$name" ] && objdump -d "$SDK/lib/$name" | grep -qE "$FORBIDDEN"; then
+              echo "::error::$name contains instructions not available on baseline x86-64"
+              objdump -d "$SDK/lib/$name" | grep -E "$FORBIDDEN" | head -20
+              exit 1
+            fi
+          done
+
+          # Skia dispatch code intentionally contains AVX2 routines selected at
+          # runtime. Only verify the objects used while creating the GL context,
+          # which is where the old prebuilt SDK crashed on AVX-only CPUs.
+          rm -rf verify && mkdir verify
+          (
+            cd verify
+            ar t "../$SDK/lib/libskia.a" \
+              | grep -E '^gpu\.(GrGLUtil|GrGLAssembleGLInterfaceAutogen|GrGLExtensions)\.o$' \
+              | xargs -r ar x "../$SDK/lib/libskia.a"
+          )
+          if ! ls verify/*.o >/dev/null 2>&1; then
+            echo "::error::Could not locate the Skia GL startup objects for baseline verification"
+            exit 1
+          fi
+          if objdump -d -w verify/*.o | grep -qE "$FORBIDDEN"; then
+            echo "::error::Skia GL startup path contains instructions not available on baseline x86-64"
+            objdump -d -w verify/*.o | grep -E "$FORBIDDEN" | head -20
+            exit 1
+          fi
+          echo "Baseline SDK verified: no AVX2/BMI instructions in SDL3, QuickJS, or the Skia GL startup path."
+
+      - name: Package Baseline SDK
+        run: |
+          tar -czvf skena-sdk-linux-x64-baseline.tar.gz -C sdk_linux_baseline include lib modules third_party
+          ls -lh skena-sdk-linux-x64-baseline.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-baseline
+          path: skena-sdk-linux-x64-baseline.tar.gz
+          if-no-files-found: error
+
+  # ============================================================================
+  # 8. PUBLISH UNIFIED SDK BUNDLES (LINUX, ANDROID, WINDOWS, WASM)
   # ============================================================================
   publish-release:
     name: Publish Unified SDK Bundles
@@ -523,6 +705,7 @@ jobs:
       - build-ffmpeg-android
       - build-ffmpeg-windows
       - build-ffmpeg-wasm
+      - build-linux-baseline
     if: github.event_name != 'pull_request'
 
     steps:
@@ -554,6 +737,12 @@ jobs:
           done
           tar -czvf final_releases/skena-sdk-linux-x64.tar.gz -C sdk_linux include lib modules third_party
 
+          # Linux baseline is packaged by build-linux-baseline. Its filename
+          # intentionally does not match the *-linux-x64-prebuilt.tar.gz glob,
+          # so it is not merged into the default bundle above.
+          cp raw_artifacts/skena-sdk-linux-x64-baseline.tar.gz \
+             final_releases/skena-sdk-linux-x64-baseline.tar.gz
+
           # ------------------------------------------------------------------
           # 2. ANDROID ARM64 (.zip)
           # ------------------------------------------------------------------
@@ -584,9 +773,16 @@ jobs:
           done
           (cd sdk_wasm && zip -r ../final_releases/skena-sdk-wasm.zip include lib modules third_party)
 
+          # Checksums let framework users pin an immutable asset.
+          (cd final_releases && sha256sum skena-sdk-* > SHA256SUMS)
+
       - name: Verify Unified Bundles
         run: |
           ls -lh final_releases
+          echo "=== SHA256SUMS ==="
+          cat final_releases/SHA256SUMS
+          echo "=== Baseline Linux SDK (first entries) ==="
+          tar -tzf final_releases/skena-sdk-linux-x64-baseline.tar.gz | head -20
           for dir in sdk_linux sdk_android sdk_windows sdk_wasm; do
             echo "=== Contents of $dir/lib ==="
             ls -1 "$dir/lib"
@@ -598,14 +794,20 @@ jobs:
           tag: "latest"
           name: "Latest Prebuilt SDK Bundles"
           body: |
-            Automated continuous build of unified prebuilt SDK bundles (Box2D, QuickJS-NG, SDL3, Skia Chrome 158, SQLite3, FFmpeg).
+            Automated continuous build of unified prebuilt SDK bundles (Box2D, QuickJS-NG, SDL3, Skia chrome/m150, SQLite3, FFmpeg).
 
             Each archive contains a unified directory layout (`include/`, `lib/`, `modules/`, `third_party/`):
-            - `skena-sdk-linux-x64.tar.gz`
+            - `skena-sdk-linux-x64.tar.gz` - optimized Linux x64 (may require AVX2/BMI2)
+            - `skena-sdk-linux-x64-baseline.tar.gz` - generic Linux x64, safe for CPUs without AVX2/BMI2
             - `skena-sdk-android-arm64.zip`
             - `skena-sdk-windows-x64.zip`
             - `skena-sdk-wasm.zip`
+            - `SHA256SUMS` - checksums for all assets above
+
+            Use the `-baseline` Linux archive on older x86-64 CPUs (for example Intel
+            i3-3217U, which supports AVX but not AVX2/BMI2). Both Linux archives have
+            the same directory layout and can be swapped without code changes.
           artifacts: "final_releases/*"
           allowUpdates: true
           replacesArtifacts: true
-          omitBodyDuringUpdate: true
+          omitBodyDuringUpdate: false
