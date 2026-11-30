@@ -493,23 +493,31 @@ jobs:
         with: { name: ffmpeg-wasm, path: ffmpeg-wasm-prebuilt.zip, if-no-files-found: error }
 
   # ============================================================================
-  # 7. LINUX X64 BASELINE (generic x86-64: no AVX/AVX2/BMI/BMI2)
+  # 7. LINUX X64 BASELINE (generic x86-64: no AVX2/BMI/BMI2 requirement)
   #
   # This variant is built with the same sources and unified layout as the
   # default Linux SDK, but without instructions that older x86-64 CPUs (for
-  # example Intel i3-3217U, which has AVX only) cannot execute. Keep the
-  # artifact name free of the "*-linux-x64-prebuilt.tar.gz" pattern so it is
-  # not merged into the default (optimized) Linux bundle by publish-release.
+  # example Intel i3-3217U, which has AVX but not AVX2/BMI2) cannot execute.
+  # SIMD code that is selected at runtime (for example Skia's ml3/ml4/skx
+  # sources) is still built, because it is never entered on unsupported CPUs.
+  #
+  # Keep the artifact name free of the "*-linux-x64-prebuilt.tar.gz" pattern so
+  # it is not merged into the default (optimized) Linux bundle by publish-release.
   # ============================================================================
   build-linux-baseline:
-    name: Linux x64 - Baseline (no AVX/AVX2/BMI2)
+    name: Linux x64 - Baseline (generic x86-64)
     runs-on: ubuntu-latest
     env:
+      # Used by the CMake/autotools projects below. These never rely on
+      # per-file ISA flags, so the -mno flags can be applied globally.
       BASELINE_FLAGS: >-
         -O2 -march=x86-64 -mno-avx -mno-avx2 -mno-bmi -mno-bmi2
         -fno-tree-vectorize -fno-tree-slp-vectorize
+      # Skia enables AVX2/AVX512 per source file for its ml3/ml4/skx targets and
+      # selects them at runtime. Do not pass -mno-avx* here: GN appends extra
+      # cflags after the per-target flags, so GCC would reject those intrinsics.
       SKIA_FLAGS: >-
-        extra_cflags=["-march=x86-64","-mno-avx","-mno-avx2","-mno-bmi","-mno-bmi2","-fno-tree-vectorize","-fno-tree-slp-vectorize"]
+        extra_cflags=["-fno-tree-vectorize","-fno-tree-slp-vectorize"]
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.x" }
@@ -710,7 +718,7 @@ jobs:
 
     steps:
       - name: Install Tools
-        run: sudo apt-get update && sudo apt-get install -y unzip zip
+        run: sudo apt-get update && sudo apt-get install -y unzip zip llvm
 
       - name: Download All Artifacts
         uses: actions/download-artifact@v4
@@ -775,6 +783,49 @@ jobs:
 
           # Checksums let framework users pin an immutable asset.
           (cd final_releases && sha256sum skena-sdk-* > SHA256SUMS)
+
+      - name: Verify Windows SDK Instruction Safety
+        run: |
+          set -euo pipefail
+          LIB=sdk_windows/lib
+          FORBIDDEN='\b(shlx|shrx|sarx|pext|pdep|bzhi|andn|mulx|vpbroadcastq)\b'
+
+          # SDL3 and QuickJS expose runtime-dispatched SIMD paths, but their
+          # generic code (including startup) must not require AVX2/BMI2. This
+          # mirrors the Linux baseline check.
+          for name in SDL3-static.lib qjs.lib; do
+            if [ ! -f "$LIB/$name" ]; then
+              echo "::error::Missing $LIB/$name in the Windows SDK bundle"
+              exit 1
+            fi
+            if objdump -d --no-show-raw-insn "$LIB/$name" | grep -qE "$FORBIDDEN"; then
+              echo "::error::$name requires instructions not available on baseline x86-64"
+              objdump -d --no-show-raw-insn "$LIB/$name" | grep -E "$FORBIDDEN" | head -20
+              exit 1
+            fi
+          done
+
+          # The Skia GL context startup path is not runtime-dispatched. Keep it
+          # free of AVX2/BMI2 so old x64 CPUs can create a context safely.
+          rm -rf verify_win && mkdir verify_win
+          i=0
+          while IFS= read -r obj; do
+            i=$((i + 1))
+            llvm-ar p "$LIB/skia.lib" "$obj" > "verify_win/gl-$i.obj"
+          done < <(
+            llvm-ar t "$LIB/skia.lib" \
+              | grep -E '(^|\\)gpu\.(GrGLUtil|GrGLAssembleGLInterfaceAutogen|GrGLExtensions)\.obj$'
+          )
+          if ! ls verify_win/*.obj >/dev/null 2>&1; then
+            echo "::error::Could not locate the Skia GL startup objects for Windows verification"
+            exit 1
+          fi
+          if objdump -d --no-show-raw-insn verify_win/*.obj | grep -qE "$FORBIDDEN"; then
+            echo "::error::Skia GL startup path contains instructions not available on baseline x86-64"
+            objdump -d --no-show-raw-insn verify_win/*.obj | grep -E "$FORBIDDEN" | head -20
+            exit 1
+          fi
+          echo "Windows SDK verified: SDL3, QuickJS, and the Skia GL startup path are baseline-safe."
 
       - name: Verify Unified Bundles
         run: |
