@@ -514,10 +514,12 @@ jobs:
         -O2 -march=x86-64 -mno-avx -mno-avx2 -mno-bmi -mno-bmi2
         -fno-tree-vectorize -fno-tree-slp-vectorize
       # Skia enables AVX2/AVX512 per source file for its ml3/ml4/skx targets and
-      # selects them at runtime. Do not pass -mno-avx* here: GN appends extra
-      # cflags after the per-target flags, so GCC would reject those intrinsics.
+      # selects them at runtime. -march=x86-64 counteracts the runner's
+      # x86-64-v3 default (newer Ubuntu toolchains), but does not disable the
+      # per-target -mavx* flags. Do not use -mno-avx here: GN appends extra
+      # cflags after the per-target flags, so GCC would reject skcms intrinsics.
       SKIA_FLAGS: >-
-        extra_cflags=["-fno-tree-vectorize","-fno-tree-slp-vectorize"]
+        extra_cflags=["-march=x86-64","-fno-tree-vectorize","-fno-tree-slp-vectorize"]
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.x" }
