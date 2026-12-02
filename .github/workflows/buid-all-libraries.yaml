@@ -65,7 +65,9 @@ jobs:
           fetch-depth: 1
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win `
-            -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF
+            -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a box2d-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -133,7 +135,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: 'quickjs-ng/quickjs', ref: 'master', fetch-depth: 1 }
       - run: |
-          cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DBUILD_SHARED_LIBS=OFF
+          cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DBUILD_SHARED_LIBS=OFF `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a quickjs-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -202,7 +206,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: 'libsdl-org/SDL', ref: 'main', fetch-depth: 1 }
       - run: |
-          cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DSDL_SHARED=OFF -DSDL_STATIC=ON
+          cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DSDL_SHARED=OFF -DSDL_STATIC=ON `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a sdl3-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -294,7 +300,7 @@ jobs:
           for attempt in 1 2 3 4; do python tools/git-sync-deps && break || sleep 10; done
           python tools/fetch_gn.py || bin/fetch-gn
           pip install ninja
-          bin/gn gen out/Windows_x64 --args='target_os="win" target_cpu="x64" is_debug=false is_official_build=true skia_enable_ganesh=true skia_use_gl=true skia_use_vulkan=true skia_use_freetype=true skia_use_harfbuzz=true skia_use_icu=true skia_use_system_expat=false skia_use_system_freetype2=false skia_use_system_libjpeg_turbo=false skia_use_system_libpng=false skia_use_system_libwebp=false skia_use_system_zlib=false skia_use_system_harfbuzz=false skia_use_system_icu=false'
+          bin/gn gen out/Windows_x64 --args='target_os="win" target_cpu="x64" is_debug=false is_official_build=true skia_enable_ganesh=true skia_use_gl=true skia_use_vulkan=true skia_use_freetype=true skia_use_harfbuzz=true skia_use_icu=true skia_use_system_expat=false skia_use_system_freetype2=false skia_use_system_libjpeg_turbo=false skia_use_system_libpng=false skia_use_system_libwebp=false skia_use_system_zlib=false skia_use_system_harfbuzz=false skia_use_system_icu=false extra_cflags=["/arch:SSE2","/D_USE_STD_VECTOR_ALGORITHMS=0"]'
           ninja -C out/Windows_x64
           mkdir -p release_assets/lib && cp -r include release_assets/
           [ -d modules ] && find modules -type f \( -name "*.h" -o -name "*.hpp" \) -exec cp --parents {} release_assets/ \;
@@ -378,7 +384,7 @@ jobs:
           Move-Item sqlite-amalgamation-* sqlite
           New-Item -ItemType Directory -Force -Path install_dir\include, install_dir\lib
           Copy-Item sqlite\*.h install_dir\include\
-          cl /O2 /MT /DSQLITE_THREADSAFE=1 /DSQLITE_ENABLE_FTS5 /DSQLITE_ENABLE_JSON1 /DSQLITE_ENABLE_RTREE /c sqlite\sqlite3.c /Fosqlite3.obj
+          cl /O2 /MT /arch:SSE2 /DSQLITE_THREADSAFE=1 /DSQLITE_ENABLE_FTS5 /DSQLITE_ENABLE_JSON1 /DSQLITE_ENABLE_RTREE /c sqlite\sqlite3.c /Fosqlite3.obj
           lib /OUT:install_dir\lib\sqlite3.lib sqlite3.obj
           7z a sqlite3-windows-x64-prebuilt.zip .\install_dir\include .\install_dir\lib
       - uses: actions/upload-artifact@v4
@@ -719,6 +725,8 @@ jobs:
     if: github.event_name != 'pull_request'
 
     steps:
+      - uses: actions/checkout@v4
+
       - name: Install Tools
         run: sudo apt-get update && sudo apt-get install -y unzip zip llvm
 
@@ -787,47 +795,7 @@ jobs:
           (cd final_releases && sha256sum skena-sdk-* > SHA256SUMS)
 
       - name: Verify Windows SDK Instruction Safety
-        run: |
-          set -euo pipefail
-          LIB=sdk_windows/lib
-          FORBIDDEN='\b(shlx|shrx|sarx|pext|pdep|bzhi|andn|mulx|vpbroadcastq)\b'
-
-          # SDL3 and QuickJS expose runtime-dispatched SIMD paths, but their
-          # generic code (including startup) must not require AVX2/BMI2. This
-          # mirrors the Linux baseline check.
-          for name in SDL3-static.lib qjs.lib; do
-            if [ ! -f "$LIB/$name" ]; then
-              echo "::error::Missing $LIB/$name in the Windows SDK bundle"
-              exit 1
-            fi
-            if objdump -d --no-show-raw-insn "$LIB/$name" | grep -qE "$FORBIDDEN"; then
-              echo "::error::$name requires instructions not available on baseline x86-64"
-              objdump -d --no-show-raw-insn "$LIB/$name" | grep -E "$FORBIDDEN" | head -20
-              exit 1
-            fi
-          done
-
-          # The Skia GL context startup path is not runtime-dispatched. Keep it
-          # free of AVX2/BMI2 so old x64 CPUs can create a context safely.
-          rm -rf verify_win && mkdir verify_win
-          i=0
-          while IFS= read -r obj; do
-            i=$((i + 1))
-            llvm-ar p "$LIB/skia.lib" "$obj" > "verify_win/gl-$i.obj"
-          done < <(
-            llvm-ar t "$LIB/skia.lib" \
-              | grep -E '(^|\\)gpu\.(GrGLUtil|GrGLAssembleGLInterfaceAutogen|GrGLExtensions)\.obj$'
-          )
-          if ! ls verify_win/*.obj >/dev/null 2>&1; then
-            echo "::error::Could not locate the Skia GL startup objects for Windows verification"
-            exit 1
-          fi
-          if objdump -d --no-show-raw-insn verify_win/*.obj | grep -qE "$FORBIDDEN"; then
-            echo "::error::Skia GL startup path contains instructions not available on baseline x86-64"
-            objdump -d --no-show-raw-insn verify_win/*.obj | grep -E "$FORBIDDEN" | head -20
-            exit 1
-          fi
-          echo "Windows SDK verified: SDL3, QuickJS, and the Skia GL startup path are baseline-safe."
+        run: python3 .github/scripts/check_windows_isa.py sdk_windows/lib
 
       - name: Verify Unified Bundles
         run: |
