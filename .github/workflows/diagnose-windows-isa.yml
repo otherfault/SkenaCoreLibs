@@ -32,5 +32,4 @@ jobs:
             echo "Extracting $archive"
             unzip -oq "$archive" -d sdk
           done
-          SKENA_ISA_LIBS=SDL3-static.lib,box2d.lib,freetype2.lib,qjs.lib,sqlite3.lib \
-            python3 .github/scripts/check_windows_isa.py sdk/lib
+          SKENA_ISA_ALLOW_MISSING=1 python3 .github/scripts/check_windows_isa.py sdk/lib

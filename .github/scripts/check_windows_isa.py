@@ -205,9 +205,13 @@ def main() -> int:
     )
     missing = [name for name in libs if not os.path.isfile(os.path.join(lib_dir, name))]
     if missing:
+        if os.environ.get("SKENA_ISA_ALLOW_MISSING") != "1":
+            for name in missing:
+                print(f"::error::Missing {name} in {lib_dir}")
+            return 1
         for name in missing:
-            print(f"::error::Missing {name} in {lib_dir}")
-        return 1
+            print(f"::notice::Skipping missing {name} in {lib_dir}")
+        libs = tuple(name for name in libs if name not in missing)
 
     failed = False
     skia_members: set[str] = set()
