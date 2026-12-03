@@ -63,6 +63,13 @@ jobs:
           repository: 'erincatto/box2d'
           ref: 'main'
           fetch-depth: 1
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win `
             -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF `
@@ -134,6 +141,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { repository: 'quickjs-ng/quickjs', ref: 'master', fetch-depth: 1 }
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DBUILD_SHARED_LIBS=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
@@ -205,6 +219,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { repository: 'libsdl-org/SDL', ref: 'main', fetch-depth: 1 }
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DSDL_SHARED=OFF -DSDL_STATIC=ON `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
@@ -292,6 +313,13 @@ jobs:
         with: { repository: google/skia, ref: chrome/m150, fetch-depth: 1, path: skia }
       - uses: actions/setup-python@v5
         with: { python-version: "3.x" }
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - working-directory: skia
         shell: bash
         run: |
@@ -378,6 +406,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - run: |
           Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip" -OutFile "sqlite.zip"
           Expand-Archive -Path "sqlite.zip" -DestinationPath "."
@@ -461,6 +496,13 @@ jobs:
           path-type: inherit
           update: true
           install: make diffutils nasm yasm pkg-config
+      - name: Reset MSVC arch environment
+        shell: pwsh
+        run: |
+          Write-Host "CL=$env:CL"
+          Write-Host "_CL_=$env:_CL_"
+          "CL=" >> $env:GITHUB_ENV
+          "_CL_=" >> $env:GITHUB_ENV
       - shell: msys2 {0}
         run: |
           export PATH="$(dirname "$(which cl.exe)"):$PATH"
