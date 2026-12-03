@@ -33,3 +33,13 @@ jobs:
             unzip -oq "$archive" -d sdk
           done
           SKENA_ISA_ALLOW_MISSING=1 python3 .github/scripts/check_windows_isa.py sdk/lib
+      - name: Dump suspicious instruction context
+        if: always()
+        run: |
+          set -e
+          llvm-ar p sdk/lib/sqlite3.lib sqlite3.obj > /tmp/sqlite3.obj
+          llvm-ar p sdk/lib/SDL3-static.lib 'SDL3-static.dir\Release\SDL_blit_A.obj' > /tmp/blitA.obj
+          for f in /tmp/sqlite3.obj /tmp/blitA.obj; do
+            echo "== context in $f"
+            llvm-objdump -d "$f" | grep -B8 -A2 'vpmullq' | head -120 | sed 's/^/::notice::/'
+          done
