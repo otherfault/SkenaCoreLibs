@@ -13,6 +13,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
 
       - name: Show compiler and toolsets
         shell: pwsh
@@ -20,6 +21,7 @@ jobs:
           where.exe cl
           $v = & cl 2>&1 | Select-Object -First 4
           Write-Host "::notice::default cl: $($v -join ' | ')"
+          Write-Host "::notice::CL=[$env:CL] _CL_=[$env:_CL_]"
           Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Directory -ErrorAction SilentlyContinue |
             ForEach-Object { Write-Host "::notice::VS dir: $($_.FullName)" }
           Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC' -Directory -ErrorAction SilentlyContinue |
