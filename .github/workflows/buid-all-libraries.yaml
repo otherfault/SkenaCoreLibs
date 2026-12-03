@@ -66,8 +66,8 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
@@ -144,8 +144,8 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
@@ -222,8 +222,8 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
@@ -316,8 +316,8 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - working-directory: skia
@@ -409,10 +409,28 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
+      - name: Probe MSVC ISA after reset
+        shell: pwsh
+        run: |
+          $probe = @(
+            '#if defined(__AVX512F__)'
+            '#define SKENA_ISA avx512'
+            '#elif defined(__AVX2__)'
+            '#define SKENA_ISA avx2'
+            '#elif defined(__AVX__)'
+            '#define SKENA_ISA avx'
+            '#else'
+            '#define SKENA_ISA sse2'
+            '#endif'
+            'const char* isa = SKENA_ISA;'
+          )
+          $probe | Set-Content -Encoding ascii isa_probe.c
+          $out = cl /nologo /E /arch:SSE2 isa_probe.c
+          Write-Host "::notice::MSVC ISA after reset: $($out | Select-String 'const char\* isa' | Select-Object -Last 1)"
       - run: |
           Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip" -OutFile "sqlite.zip"
           Expand-Archive -Path "sqlite.zip" -DestinationPath "."
@@ -499,8 +517,8 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "CL=$env:CL"
-          Write-Host "_CL_=$env:_CL_"
+          Write-Host "::notice::Original CL=[$env:CL]"
+          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - shell: msys2 {0}
