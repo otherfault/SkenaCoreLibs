@@ -198,7 +198,12 @@ def main() -> int:
     if not os.path.isdir(lib_dir):
         sys.exit(f"error: {lib_dir} is not a directory")
 
-    missing = [name for name in REQUIRED if not os.path.isfile(os.path.join(lib_dir, name))]
+    libs = tuple(
+        name.strip()
+        for name in os.environ.get("SKENA_ISA_LIBS", ",".join(REQUIRED)).split(",")
+        if name.strip()
+    )
+    missing = [name for name in libs if not os.path.isfile(os.path.join(lib_dir, name))]
     if missing:
         for name in missing:
             print(f"::error::Missing {name} in {lib_dir}")
@@ -206,7 +211,7 @@ def main() -> int:
 
     failed = False
     skia_members: set[str] = set()
-    for name in REQUIRED:
+    for name in libs:
         path = os.path.join(lib_dir, name)
         violations, members, _ = scan(path)
         if name == "skia.lib":
@@ -219,14 +224,14 @@ def main() -> int:
                 where = f"{member}"
                 if func:
                     where += f" ({func})"
-                print(f"  {where}: {mnemonic}")
+                print(f"::notice::{name}: {where}: {mnemonic}")
         else:
             print(f"{name}: baseline-safe")
 
     # The GL context startup path is not runtime-dispatched. Keep an explicit
     # check so a future allowlist cannot accidentally cover it. Only assert
     # presence after the full scan succeeded (a failed scan stops early).
-    if not failed:
+    if not failed and "skia.lib" in libs:
         gl = sorted(m for m in skia_members if SKIA_GL_STARTUP.search(m))
         if not gl:
             print("::error::Could not locate the Skia GL startup objects in skia.lib")
