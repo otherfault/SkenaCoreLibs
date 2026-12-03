@@ -21,7 +21,7 @@ jobs:
         with:
           run-id: 47116113399
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pattern: "*-windows-x64-prebuilt.zip"
+          pattern: "*-windows-x64"
           merge-multiple: true
           path: raw_artifacts
       - name: Run guard with verbose annotations
