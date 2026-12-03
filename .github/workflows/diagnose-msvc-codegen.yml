@@ -1,0 +1,58 @@
+name: Diagnose MSVC codegen
+
+on:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  codegen:
+    name: Diagnose MSVC codegen
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show compiler and toolsets
+        shell: pwsh
+        run: |
+          where.exe cl
+          $v = & cl 2>&1 | Select-Object -First 4
+          Write-Host "::notice::default cl: $($v -join ' | ')"
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "::notice::VS dir: $($_.FullName)" }
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC' -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "::notice::toolset: $($_.FullName)" }
+
+      - name: Download sqlite
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip" -OutFile sqlite.zip
+          Expand-Archive -Path sqlite.zip -DestinationPath .
+          Move-Item sqlite-amalgamation-* sqlite
+
+      - name: Compile variants
+        shell: pwsh
+        run: |
+          Set-Location sqlite
+          $variants = [ordered]@{
+            'sse2'        = '/O2 /MT /arch:SSE2'
+            'avx'         = '/O2 /MT /arch:AVX'
+            'avx2'        = '/O2 /MT /arch:AVX2'
+            'sse2_o1'     = '/O1 /MT /arch:SSE2'
+            'sse2_fp'     = '/O2 /MT /arch:SSE2 /fp:strict'
+            'sse2_amd'    = '/O2 /MT /arch:SSE2 /favor:AMD64'
+            'sse2_intel'  = '/O2 /MT /arch:SSE2 /favor:INTEL64'
+            'sse2_oi_off' = '/O2 /MT /arch:SSE2 /Oi-'
+          }
+          foreach ($k in $variants.Keys) {
+            $flags = $variants[$k]
+            $log = cmd /c "cl /nologo /c sqlite3.c /Fo$k.obj $flags" 2>&1
+            if (-not (Test-Path "$k.obj")) {
+              Write-Host "::error::variant $k failed: $($log -join ' | ')"
+              continue
+            }
+            $hits = @(dumpbin /nologo /disasm:nobytes "$k.obj" | Select-String -SimpleMatch 'vpmullq').Count
+            Write-Host "::notice::variant $k hits=$hits flags=$flags"
+          }
