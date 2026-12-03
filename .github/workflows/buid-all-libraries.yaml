@@ -78,6 +78,7 @@ jobs:
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win `
             -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
             -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
@@ -153,6 +154,7 @@ jobs:
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DBUILD_SHARED_LIBS=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
             -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
@@ -229,6 +231,7 @@ jobs:
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DSDL_SHARED=OFF -DSDL_STATIC=ON `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
             -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
@@ -834,6 +837,21 @@ jobs:
 
       - name: Verify Windows SDK Instruction Safety
         run: python3 .github/scripts/check_windows_isa.py sdk_windows/lib
+
+      - name: Verify Windows SDK Uses Static CRT
+        run: |
+          set -e
+          failed=0
+          for lib in sdk_windows/lib/*.lib; do
+            if strings "$lib" | grep -q 'DEFAULTLIB:"MSVCRT"'; then
+              echo "::error::$(basename "$lib") requires the DLL CRT (/MD); rebuild it with /MT"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All Windows libraries use the static CRT."
 
       - name: Verify Unified Bundles
         run: |
