@@ -39,14 +39,11 @@ jobs:
         run: |
           Set-Location sqlite
           $variants = [ordered]@{
-            'sse2'        = '/O2 /MT /arch:SSE2'
-            'avx'         = '/O2 /MT /arch:AVX'
-            'avx2'        = '/O2 /MT /arch:AVX2'
-            'sse2_o1'     = '/O1 /MT /arch:SSE2'
-            'sse2_fp'     = '/O2 /MT /arch:SSE2 /fp:strict'
-            'sse2_amd'    = '/O2 /MT /arch:SSE2 /favor:AMD64'
-            'sse2_intel'  = '/O2 /MT /arch:SSE2 /favor:INTEL64'
-            'sse2_oi_off' = '/O2 /MT /arch:SSE2 /Oi-'
+            'sse2'            = '/O2 /MT /arch:SSE2'
+            'sse2_qvec_sse2'  = '/O2 /MT /arch:SSE2 /d2Qvec-sse2only'
+            'sse2_qvec_off'   = '/O2 /MT /arch:SSE2 /d2Qvec-'
+            'avx'             = '/O2 /MT /arch:AVX'
+            'avx2'            = '/O2 /MT /arch:AVX2'
           }
           foreach ($k in $variants.Keys) {
             $flags = $variants[$k]
@@ -56,5 +53,7 @@ jobs:
               continue
             }
             $hits = @(dumpbin /nologo /disasm:nobytes "$k.obj" | Select-String -SimpleMatch 'vpmullq').Count
-            Write-Host "::notice::variant $k hits=$hits flags=$flags"
+            $unknown = @($log | Select-String 'D9002|ignoring unknown').Count
+            Write-Host "::notice::variant $k hits=$hits unknown=$unknown flags=$flags"
+            if ($unknown -gt 0) { Write-Host "::warning::variant $k warnings: $($log -join ' | ')" }
           }
