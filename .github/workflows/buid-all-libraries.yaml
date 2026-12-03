@@ -1,5 +1,11 @@
 name: Build All Prebuilt Libraries (Linux, Android, Windows, Wasm)
 
+# Windows generic code is compiled with /arch:SSE2 plus the undocumented
+# /d2Qvec-sse2only switch. MSVC 19.52 auto-vectorizes some 64-bit multiplies
+# to AVX-512 vpmullq even under /arch:SSE2; the switch keeps the
+# auto-vectorizer at SSE2 without touching hand-written runtime-dispatched
+# SIMD kernels (Skia ml3/ml4, SDL AVX blitters, Box2D AVX2 contact solver).
+
 on:
   push:
     branches: ["main", "master"]
@@ -66,15 +72,13 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win `
             -DBUILD_SHARED_LIBS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_UNIT_TESTS=OFF -DBOX2D_VALIDATION=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
+            -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a box2d-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -144,14 +148,12 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DBUILD_SHARED_LIBS=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
+            -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a quickjs-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -222,14 +224,12 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - run: |
           cmake -S . -B build_win -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=install_dir_win -DSDL_SHARED=OFF -DSDL_STATIC=ON `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DCMAKE_C_FLAGS="/arch:SSE2" -DCMAKE_CXX_FLAGS="/arch:SSE2"
+            -DCMAKE_C_FLAGS="/arch:SSE2 /d2Qvec-sse2only" -DCMAKE_CXX_FLAGS="/arch:SSE2 /d2Qvec-sse2only"
           cmake --build build_win --config Release
           cmake --install build_win --config Release
           7z a sdl3-windows-x64-prebuilt.zip .\install_dir_win\include .\install_dir_win\lib
@@ -316,8 +316,6 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - working-directory: skia
@@ -328,7 +326,7 @@ jobs:
           for attempt in 1 2 3 4; do python tools/git-sync-deps && break || sleep 10; done
           python tools/fetch_gn.py || bin/fetch-gn
           pip install ninja
-          bin/gn gen out/Windows_x64 --args='target_os="win" target_cpu="x64" is_debug=false is_official_build=true skia_enable_ganesh=true skia_use_gl=true skia_use_vulkan=true skia_use_freetype=true skia_use_harfbuzz=true skia_use_icu=true skia_use_system_expat=false skia_use_system_freetype2=false skia_use_system_libjpeg_turbo=false skia_use_system_libpng=false skia_use_system_libwebp=false skia_use_system_zlib=false skia_use_system_harfbuzz=false skia_use_system_icu=false extra_cflags=["/arch:SSE2","/D_USE_STD_VECTOR_ALGORITHMS=0"]'
+          bin/gn gen out/Windows_x64 --args='target_os="win" target_cpu="x64" is_debug=false is_official_build=true skia_enable_ganesh=true skia_use_gl=true skia_use_vulkan=true skia_use_freetype=true skia_use_harfbuzz=true skia_use_icu=true skia_use_system_expat=false skia_use_system_freetype2=false skia_use_system_libjpeg_turbo=false skia_use_system_libpng=false skia_use_system_libwebp=false skia_use_system_zlib=false skia_use_system_harfbuzz=false skia_use_system_icu=false extra_cflags=["/arch:SSE2","/d2Qvec-sse2only","/D_USE_STD_VECTOR_ALGORITHMS=0"]'
           ninja -C out/Windows_x64
           mkdir -p release_assets/lib && cp -r include release_assets/
           [ -d modules ] && find modules -type f \( -name "*.h" -o -name "*.hpp" \) -exec cp --parents {} release_assets/ \;
@@ -409,35 +407,15 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
-      - name: Probe MSVC ISA after reset
-        shell: pwsh
-        run: |
-          $probe = @(
-            '#if defined(__AVX512F__)'
-            '#define SKENA_ISA avx512'
-            '#elif defined(__AVX2__)'
-            '#define SKENA_ISA avx2'
-            '#elif defined(__AVX__)'
-            '#define SKENA_ISA avx'
-            '#else'
-            '#define SKENA_ISA sse2'
-            '#endif'
-            'const char* isa = SKENA_ISA;'
-          )
-          $probe | Set-Content -Encoding ascii isa_probe.c
-          $out = cl /nologo /E /arch:SSE2 isa_probe.c
-          Write-Host "::notice::MSVC ISA after reset: $($out | Select-String 'const char\* isa' | Select-Object -Last 1)"
       - run: |
           Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip" -OutFile "sqlite.zip"
           Expand-Archive -Path "sqlite.zip" -DestinationPath "."
           Move-Item sqlite-amalgamation-* sqlite
           New-Item -ItemType Directory -Force -Path install_dir\include, install_dir\lib
           Copy-Item sqlite\*.h install_dir\include\
-          cl /O2 /MT /arch:SSE2 /DSQLITE_THREADSAFE=1 /DSQLITE_ENABLE_FTS5 /DSQLITE_ENABLE_JSON1 /DSQLITE_ENABLE_RTREE /c sqlite\sqlite3.c /Fosqlite3.obj
+          cl /O2 /MT /arch:SSE2 /d2Qvec-sse2only /DSQLITE_THREADSAFE=1 /DSQLITE_ENABLE_FTS5 /DSQLITE_ENABLE_JSON1 /DSQLITE_ENABLE_RTREE /c sqlite\sqlite3.c /Fosqlite3.obj
           lib /OUT:install_dir\lib\sqlite3.lib sqlite3.obj
           7z a sqlite3-windows-x64-prebuilt.zip .\install_dir\include .\install_dir\lib
       - uses: actions/upload-artifact@v4
@@ -517,14 +495,14 @@ jobs:
       - name: Reset MSVC arch environment
         shell: pwsh
         run: |
-          Write-Host "::notice::Original CL=[$env:CL]"
-          Write-Host "::notice::Original _CL_=[$env:_CL_]"
           "CL=" >> $env:GITHUB_ENV
           "_CL_=" >> $env:GITHUB_ENV
       - shell: msys2 {0}
         run: |
           export PATH="$(dirname "$(which cl.exe)"):$PATH"
           ./configure --prefix="$PWD/install_dir" --toolchain=msvc --arch=x86_64 --target-os=win64 \
+            --extra-cflags="/arch:SSE2 /d2Qvec-sse2only" \
+            --extra-cxxflags="/arch:SSE2 /d2Qvec-sse2only" \
             --enable-static --disable-shared --disable-programs --disable-doc
           make -j$(nproc) && make install
           shopt -s nullglob
